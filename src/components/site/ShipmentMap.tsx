@@ -3,6 +3,7 @@ import { MapContainer, Marker, Polyline, Popup, TileLayer, useMap } from "react-
 import L from "leaflet";
 import { MapPinned } from "lucide-react";
 import { approximateCityCoordinates } from "@/lib/location-coordinates";
+import { greatCircleRoute } from "@/lib/route-geometry";
 
 export type Coordinates = [number, number];
 
@@ -32,18 +33,19 @@ function pin(color: string) {
   });
 }
 
-function FitBounds({ points }: { points: ShipmentMapPoint[] }) {
+function FitBounds({ points, route }: { points: ShipmentMapPoint[]; route: Coordinates[] }) {
   const map = useMap();
   useEffect(() => {
-    if (points.length > 1) {
-      map.fitBounds(L.latLngBounds(points.map((point) => point.coordinates)), {
+    const coordinates = [...points.map((point) => point.coordinates), ...route];
+    if (coordinates.length > 1) {
+      map.fitBounds(L.latLngBounds(coordinates), {
         padding: [36, 36],
       });
     } else if (points.length === 1) {
       const point = points[0];
       if (point) map.setView(point.coordinates, 4);
     }
-  }, [map, points]);
+  }, [map, points, route]);
   return null;
 }
 
@@ -69,7 +71,11 @@ export function ShipmentMap({
     const result: ShipmentMapPoint[] = [];
     if (routeOriginCoordinates) {
       result.push({
-        label: hasApproximateOrigin ? "Ville de départ · centre approximatif" : "Départ",
+        label: hasApproximateOrigin
+          ? "Ville de départ · centre approximatif"
+          : mode === "air"
+            ? "Aéroport de départ · repère fixe"
+            : "Port / site de départ · repère fixe",
         value: origin,
         kind: "origin",
         coordinates: routeOriginCoordinates,
@@ -99,7 +105,11 @@ export function ShipmentMap({
       )
     ) {
       result.push({
-        label: hasApproximateDestination ? "Ville d’arrivée · centre approximatif" : "Destination",
+        label: hasApproximateDestination
+          ? "Ville d’arrivée · centre approximatif"
+          : mode === "air"
+            ? "Aéroport d’arrivée · repère fixe"
+            : "Port / site d’arrivée · repère fixe",
         value: destination,
         kind: "destination",
         coordinates: routeDestinationCoordinates,
@@ -111,13 +121,22 @@ export function ShipmentMap({
     hasApproximateDestination,
     hasApproximateOrigin,
     lastPosition,
+    mode,
     origin,
     routeDestinationCoordinates,
     routeOriginCoordinates,
   ]);
 
-  const line = points.map((point) => point.coordinates);
+  const line =
+    routeOriginCoordinates && routeDestinationCoordinates
+      ? greatCircleRoute(routeOriginCoordinates, routeDestinationCoordinates)
+      : [];
   const center = points[0]?.coordinates;
+  const mapSubtitle = lastPosition
+    ? "Repères de départ/arrivée · dernière position géolocalisée distincte"
+    : hasApproximateEndpoint
+      ? "Centres de ville approximatifs · aucune position actuelle confirmée"
+      : "Coordonnées des sites · aucune position actuelle confirmée";
 
   return (
     <section className="glass overflow-hidden rounded-3xl">
@@ -125,12 +144,8 @@ export function ShipmentMap({
         <div className="flex items-center gap-2">
           <MapPinned className="size-5 text-accent" />
           <div>
-            <h2 className="font-bold">Itinéraire de votre expédition</h2>
-            <p className="text-xs text-muted-foreground">
-              {hasApproximateEndpoint
-                ? "Villes repères · aucune position actuelle confirmée"
-                : "Étapes avec coordonnées confirmées"}
-            </p>
+            <h2 className="font-bold">Itinéraire indicatif de votre expédition</h2>
+            <p className="text-xs text-muted-foreground">{mapSubtitle}</p>
           </div>
         </div>
         <span className="rounded-full bg-secondary px-3 py-1 text-xs font-semibold text-accent">
@@ -145,7 +160,7 @@ export function ShipmentMap({
                 attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>'
                 url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
               />
-              <FitBounds points={points} />
+              <FitBounds points={points} route={line} />
               {line.length > 1 && (
                 <Polyline
                   positions={line}
@@ -168,17 +183,18 @@ export function ShipmentMap({
                     <strong>{point.label}</strong>
                     <br />
                     {point.value}
+                    <br />
+                    {point.coordinates[0].toFixed(6)}, {point.coordinates[1].toFixed(6)}
                   </Popup>
                 </Marker>
               ))}
             </MapContainer>
           </div>
-          {hasApproximateEndpoint && (
-            <p className="border-t border-border/60 px-5 py-3 text-xs text-muted-foreground md:px-6">
-              Les repères indiquent uniquement les centres approximatifs des villes. Le trait est
-              schématique et ne représente ni la route réelle ni la position actuelle du colis.
-            </p>
-          )}
+          <p className="border-t border-border/60 px-5 py-3 text-xs text-muted-foreground md:px-6">
+            {hasApproximateEndpoint
+              ? "Les repères approximatifs correspondent aux centres des villes. Le tracé direct est indicatif et ne représente ni l’itinéraire du transporteur ni la position actuelle du colis."
+              : "Les marqueurs de départ et d’arrivée sont des coordonnées d’aéroport ou de site. La courbe est une liaison directe indicative et ne reproduit pas nécessairement l’itinéraire réel du transporteur. La position du colis n’apparaît que lorsqu’un événement géolocalisé est enregistré."}
+          </p>
         </>
       ) : (
         <div className="grid h-[340px] place-items-center bg-secondary/40 p-8 text-center md:h-[430px]">

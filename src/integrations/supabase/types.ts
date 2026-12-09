@@ -510,11 +510,15 @@ export type Database = {
           created_at: string
           created_by: string | null
           destination: string
+          destination_latitude: number | null
+          destination_longitude: number | null
           eta: string | null
           id: string
           mode: string
           order_id: string
           origin: string
+          origin_latitude: number | null
+          origin_longitude: number | null
           packages: number | null
           shipment_number: string
           status: string
@@ -534,11 +538,15 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           destination?: string
+          destination_latitude?: number | null
+          destination_longitude?: number | null
           eta?: string | null
           id?: string
           mode: string
           order_id: string
           origin?: string
+          origin_latitude?: number | null
+          origin_longitude?: number | null
           packages?: number | null
           shipment_number?: string
           status?: string
@@ -558,11 +566,15 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           destination?: string
+          destination_latitude?: number | null
+          destination_longitude?: number | null
           eta?: string | null
           id?: string
           mode?: string
           order_id?: string
           origin?: string
+          origin_latitude?: number | null
+          origin_longitude?: number | null
           packages?: number | null
           shipment_number?: string
           status?: string

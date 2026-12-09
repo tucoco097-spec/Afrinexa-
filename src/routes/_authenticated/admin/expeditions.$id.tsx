@@ -1,13 +1,16 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 import { toast } from "sonner";
-import { Copy, ArrowLeft } from "lucide-react";
+import { Copy, ArrowLeft, Save } from "lucide-react";
+import { AirportPicker } from "@/components/site/AirportPicker";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { statusesFor, INCIDENT_STATUSES, modeLabel, progressFor, type Mode } from "@/lib/statuses";
+import { airportLabel, type Airport } from "@/lib/airport-catalog";
 import { fmtDateTime, fmtDate } from "@/lib/site";
 
 export const Route = createFileRoute("/_authenticated/admin/expeditions/$id")({
@@ -19,6 +22,8 @@ const sel = "flex h-9 w-full rounded-md border border-input bg-transparent px-3 
 function ShipmentAdmin() {
   const { id } = Route.useParams();
   const qc = useQueryClient();
+  const [originAirport, setOriginAirport] = useState<Airport | null>(null);
+  const [destinationAirport, setDestinationAirport] = useState<Airport | null>(null);
   const s = useQuery({
     queryKey: ["ship", id],
     queryFn: async () =>
@@ -69,6 +74,30 @@ function ShipmentAdmin() {
     if (!confirm("Supprimer cet événement ?")) return;
     await supabase.from("shipment_events").delete().eq("id", eid);
     qc.invalidateQueries({ queryKey: ["ship-ev", id] });
+  }
+
+  async function saveAirportRoute() {
+    if (!originAirport || !destinationAirport) {
+      toast.error("Choisissez l’aéroport de départ et celui d’arrivée.");
+      return;
+    }
+    const { error } = await supabase
+      .from("shipments")
+      .update({
+        origin: airportLabel(originAirport),
+        destination: airportLabel(destinationAirport),
+        origin_latitude: originAirport.latitude,
+        origin_longitude: originAirport.longitude,
+        destination_latitude: destinationAirport.latitude,
+        destination_longitude: destinationAirport.longitude,
+      })
+      .eq("id", id);
+    if (error) {
+      toast.error(error.message);
+      return;
+    }
+    toast.success("Aéroports et coordonnées de la route enregistrés");
+    qc.invalidateQueries({ queryKey: ["ship", id] });
   }
 
   if (!s.data) return <p className="text-muted-foreground">Chargement…</p>;
@@ -131,6 +160,43 @@ function ShipmentAdmin() {
           ))}
         </dl>
       </div>
+
+      {mode === "air" && (
+        <section className="glass space-y-4 rounded-3xl p-6">
+          <div>
+            <h3 className="text-lg font-bold">Aéroports de cette expédition</h3>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Choisissez le pays puis l’aéroport exact. Les coordonnées enregistrées définiront les
+              deux repères fixes de la carte, pas la position actuelle du colis.
+            </p>
+            <p className="mt-2 text-xs text-muted-foreground">
+              Actuellement : {d.origin} → {d.destination}
+              {d.origin_latitude !== null && d.origin_longitude !== null
+                ? ` · départ ${Number(d.origin_latitude).toFixed(6)}, ${Number(d.origin_longitude).toFixed(6)}`
+                : " · coordonnées de départ non renseignées"}
+              {d.destination_latitude !== null && d.destination_longitude !== null
+                ? ` · arrivée ${Number(d.destination_latitude).toFixed(6)}, ${Number(d.destination_longitude).toFixed(6)}`
+                : " · coordonnées d’arrivée non renseignées"}
+            </p>
+          </div>
+          <div className="grid gap-4 md:grid-cols-2">
+            <AirportPicker label="Départ" value={originAirport} onChange={setOriginAirport} />
+            <AirportPicker
+              label="Arrivée"
+              value={destinationAirport}
+              onChange={setDestinationAirport}
+            />
+          </div>
+          <Button
+            type="button"
+            variant="hero"
+            onClick={saveAirportRoute}
+            disabled={!originAirport || !destinationAirport}
+          >
+            <Save /> Enregistrer les aéroports et tracer la route
+          </Button>
+        </section>
+      )}
 
       <div className="grid gap-5 lg:grid-cols-2">
         <form onSubmit={addEvent} className="glass space-y-3 rounded-3xl p-6">

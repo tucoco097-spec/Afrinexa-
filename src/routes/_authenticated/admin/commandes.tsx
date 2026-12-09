@@ -3,12 +3,14 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Plus, Truck } from "lucide-react";
+import { AirportPicker } from "@/components/site/AirportPicker";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { airportLabel, type Airport } from "@/lib/airport-catalog";
 import { fmtDate } from "@/lib/site";
 
 export const Route = createFileRoute("/_authenticated/admin/commandes")({ component: Orders });
@@ -21,6 +23,9 @@ function Orders() {
   const navigate = useNavigate();
   const [newOpen, setNewOpen] = useState(false);
   const [shipFor, setShipFor] = useState<{ id: string; order_number: string } | null>(null);
+  const [shipmentMode, setShipmentMode] = useState<"air" | "sea">("air");
+  const [originAirport, setOriginAirport] = useState<Airport | null>(null);
+  const [destinationAirport, setDestinationAirport] = useState<Airport | null>(null);
   const clients = useQuery({
     queryKey: ["clients"],
     queryFn: async () =>
@@ -71,15 +76,69 @@ function Orders() {
     if (!shipFor) return;
     const f = new FormData(e.currentTarget);
     const v = (k: string) => String(f.get(k) ?? "").trim() || null;
-    const mode = String(f.get("mode")) as "air" | "sea";
+    const mode = shipmentMode;
+    let origin = v("origin") ?? "Guangzhou, Chine";
+    let destination = v("destination") ?? "Douala, Cameroun";
+    let originLatitude: number | null = null;
+    let originLongitude: number | null = null;
+    let destinationLatitude: number | null = null;
+    let destinationLongitude: number | null = null;
+
+    if (mode === "air") {
+      if (!originAirport || !destinationAirport) {
+        toast.error("Choisissez un pays et un aéroport pour le départ et l’arrivée.");
+        return;
+      }
+      origin = airportLabel(originAirport);
+      destination = airportLabel(destinationAirport);
+      originLatitude = originAirport.latitude;
+      originLongitude = originAirport.longitude;
+      destinationLatitude = destinationAirport.latitude;
+      destinationLongitude = destinationAirport.longitude;
+    } else {
+      const readPair = (latKey: string, lonKey: string): [number, number] | null | undefined => {
+        const latText = String(f.get(latKey) ?? "").trim();
+        const lonText = String(f.get(lonKey) ?? "").trim();
+        if (!latText && !lonText) return null;
+        const lat = Number(latText);
+        const lon = Number(lonText);
+        if (
+          !latText ||
+          !lonText ||
+          !Number.isFinite(lat) ||
+          !Number.isFinite(lon) ||
+          lat < -90 ||
+          lat > 90 ||
+          lon < -180 ||
+          lon > 180
+        ) {
+          return undefined;
+        }
+        return [lat, lon];
+      };
+      const originPair = readPair("origin_latitude", "origin_longitude");
+      const destinationPair = readPair("destination_latitude", "destination_longitude");
+      if (originPair === undefined || destinationPair === undefined) {
+        toast.error(
+          "Saisissez une latitude et une longitude valides pour chaque port, ou laissez les deux champs vides.",
+        );
+        return;
+      }
+      [originLatitude, originLongitude] = originPair ?? [null, null];
+      [destinationLatitude, destinationLongitude] = destinationPair ?? [null, null];
+    }
     const { data, error } = await supabase
       .from("shipments")
       .insert({
         order_id: shipFor.id,
         client_id: user.id /* replaced server-side by the order's client */,
         mode,
-        origin: v("origin") ?? "Guangzhou, Chine",
-        destination: v("destination") ?? "Douala, Cameroun",
+        origin,
+        destination,
+        origin_latitude: originLatitude,
+        origin_longitude: originLongitude,
+        destination_latitude: destinationLatitude,
+        destination_longitude: destinationLongitude,
         carrier: v("carrier"),
         awb: v("awb"),
         bl: v("bl"),
@@ -138,7 +197,16 @@ function Orders() {
               <span className="rounded-full bg-secondary px-2.5 py-1 text-xs">
                 {o.shipments?.length ?? 0} expédition(s)
               </span>
-              <Button size="sm" variant="gold" onClick={() => setShipFor(o)}>
+              <Button
+                size="sm"
+                variant="gold"
+                onClick={() => {
+                  setShipmentMode("air");
+                  setOriginAirport(null);
+                  setDestinationAirport(null);
+                  setShipFor(o);
+                }}
+              >
                 <Truck /> Créer une expédition
               </Button>
             </div>
@@ -198,22 +266,81 @@ function Orders() {
           <DialogHeader>
             <DialogTitle>Expédition pour {shipFor?.order_number}</DialogTitle>
           </DialogHeader>
-          <form onSubmit={createShipment} className="grid grid-cols-2 gap-3">
-            <div className="col-span-2">
+          <form onSubmit={createShipment} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="col-span-1 sm:col-span-2">
               <Label>Mode</Label>
-              <select name="mode" className={sel}>
+              <select
+                name="mode"
+                className={sel}
+                value={shipmentMode}
+                onChange={(event) => {
+                  const nextMode = event.target.value as "air" | "sea";
+                  setShipmentMode(nextMode);
+                  setOriginAirport(null);
+                  setDestinationAirport(null);
+                }}
+              >
                 <option value="air">Aérien</option>
                 <option value="sea">Maritime</option>
               </select>
             </div>
-            <div>
-              <Label>Départ</Label>
-              <Input name="origin" placeholder="Guangzhou, Chine" />
-            </div>
-            <div>
-              <Label>Destination</Label>
-              <Input name="destination" placeholder="Douala, Cameroun" />
-            </div>
+            {shipmentMode === "air" ? (
+              <>
+                <div className="col-span-1 rounded-xl bg-secondary/50 p-3 text-xs text-muted-foreground sm:col-span-2">
+                  Choisissez le pays puis recherchez un aéroport. Ses coordonnées enregistrées
+                  seront automatiquement placées aux extrémités de la carte; elles ne représentent
+                  pas le suivi GPS du colis.
+                </div>
+                <div className="min-w-0">
+                  <AirportPicker label="Départ" value={originAirport} onChange={setOriginAirport} />
+                </div>
+                <div className="min-w-0">
+                  <AirportPicker
+                    label="Arrivée"
+                    value={destinationAirport}
+                    onChange={setDestinationAirport}
+                  />
+                </div>
+              </>
+            ) : (
+              <>
+                <div>
+                  <Label>Départ / port</Label>
+                  <Input name="origin" placeholder="Nom du port et pays" />
+                </div>
+                <div>
+                  <Label>Arrivée / port</Label>
+                  <Input name="destination" placeholder="Nom du port et pays" />
+                </div>
+                <div>
+                  <Label>Latitude du port de départ (facultatif)</Label>
+                  <Input name="origin_latitude" type="number" step="any" min="-90" max="90" />
+                </div>
+                <div>
+                  <Label>Longitude du port de départ (facultatif)</Label>
+                  <Input name="origin_longitude" type="number" step="any" min="-180" max="180" />
+                </div>
+                <div>
+                  <Label>Latitude du port d’arrivée (facultatif)</Label>
+                  <Input name="destination_latitude" type="number" step="any" min="-90" max="90" />
+                </div>
+                <div>
+                  <Label>Longitude du port d’arrivée (facultatif)</Label>
+                  <Input
+                    name="destination_longitude"
+                    type="number"
+                    step="any"
+                    min="-180"
+                    max="180"
+                  />
+                </div>
+                <p className="col-span-1 text-xs text-muted-foreground sm:col-span-2">
+                  Les coordonnées des ports sont à saisir uniquement si elles sont vérifiées. La
+                  ligne maritime affichée reste indicative et ne décrit pas le trajet réel du
+                  navire.
+                </p>
+              </>
+            )}
             <div>
               <Label>Transporteur</Label>
               <Input name="carrier" />
@@ -250,7 +377,7 @@ function Orders() {
               <Label>Colis</Label>
               <Input name="packages" type="number" />
             </div>
-            <Button type="submit" variant="hero" className="col-span-2 mt-2">
+            <Button type="submit" variant="hero" className="col-span-1 mt-2 sm:col-span-2">
               Créer et générer le code
             </Button>
           </form>
