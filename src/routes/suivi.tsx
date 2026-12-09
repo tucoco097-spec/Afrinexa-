@@ -164,6 +164,11 @@ function TrackPage() {
 function Result({ t }: { t: Tracked }) {
   const reducedMotion = useReducedMotion();
   const pct = progressFor(t.mode, t.status);
+  const etaPassedWithoutUpdates =
+    !!t.eta &&
+    new Date(`${t.eta}T23:59:59Z`).getTime() < Date.now() &&
+    t.events.length === 0 &&
+    !/livr|delivered|clôtur|closed/i.test(t.status);
   const Icon = t.mode === "air" ? Plane : Ship;
   const originCoordinates = parseCoordinates(
     t.origin_coordinates,
@@ -212,6 +217,16 @@ function Result({ t }: { t: Tracked }) {
         </div>
         <p className="mt-6 text-sm text-muted-foreground">Statut actuel</p>
         <p className="text-xl font-semibold text-gold">{t.status}</p>
+        {etaPassedWithoutUpdates && (
+          <p
+            role="status"
+            className="mt-3 rounded-2xl border border-amber-400/40 bg-amber-400/10 p-3 text-sm"
+          >
+            La date d’arrivée estimée est dépassée et aucun nouvel événement n’est enregistré.
+            Aucune position réelle n’est disponible pour le moment. Veuillez confirmer l’avancement
+            auprès de l’équipe Afrinexa.
+          </p>
+        )}
         <div
           className="mt-4 h-2 overflow-hidden rounded-full bg-secondary"
           role="progressbar"

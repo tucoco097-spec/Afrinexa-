@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { MapContainer, Marker, Polyline, Popup, TileLayer, useMap } from "react-leaflet";
 import L from "leaflet";
 import { MapPinned } from "lucide-react";
+import { approximateCityCoordinates } from "@/lib/location-coordinates";
 
 export type Coordinates = [number, number];
 
@@ -57,15 +58,21 @@ export function ShipmentMap({
 }: Props) {
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
+  const routeOriginCoordinates = originCoordinates ?? approximateCityCoordinates(origin);
+  const routeDestinationCoordinates =
+    destinationCoordinates ?? approximateCityCoordinates(destination);
+  const hasApproximateOrigin = !originCoordinates && !!routeOriginCoordinates;
+  const hasApproximateDestination = !destinationCoordinates && !!routeDestinationCoordinates;
+  const hasApproximateEndpoint = hasApproximateOrigin || hasApproximateDestination;
 
   const points = useMemo(() => {
     const result: ShipmentMapPoint[] = [];
-    if (originCoordinates) {
+    if (routeOriginCoordinates) {
       result.push({
-        label: "Départ",
+        label: hasApproximateOrigin ? "Ville de départ · centre approximatif" : "Départ",
         value: origin,
         kind: "origin",
-        coordinates: originCoordinates,
+        coordinates: routeOriginCoordinates,
       });
     }
     if (
@@ -84,22 +91,30 @@ export function ShipmentMap({
       });
     }
     if (
-      destinationCoordinates &&
+      routeDestinationCoordinates &&
       !result.some(
         (point) =>
-          point.coordinates[0] === destinationCoordinates[0] &&
-          point.coordinates[1] === destinationCoordinates[1],
+          point.coordinates[0] === routeDestinationCoordinates[0] &&
+          point.coordinates[1] === routeDestinationCoordinates[1],
       )
     ) {
       result.push({
-        label: "Destination",
+        label: hasApproximateDestination ? "Ville d’arrivée · centre approximatif" : "Destination",
         value: destination,
         kind: "destination",
-        coordinates: destinationCoordinates,
+        coordinates: routeDestinationCoordinates,
       });
     }
     return result;
-  }, [destination, destinationCoordinates, lastPosition, origin, originCoordinates]);
+  }, [
+    destination,
+    hasApproximateDestination,
+    hasApproximateOrigin,
+    lastPosition,
+    origin,
+    routeDestinationCoordinates,
+    routeOriginCoordinates,
+  ]);
 
   const line = points.map((point) => point.coordinates);
   const center = points[0]?.coordinates;
@@ -111,7 +126,11 @@ export function ShipmentMap({
           <MapPinned className="size-5 text-accent" />
           <div>
             <h2 className="font-bold">Itinéraire de votre expédition</h2>
-            <p className="text-xs text-muted-foreground">Étapes avec coordonnées confirmées</p>
+            <p className="text-xs text-muted-foreground">
+              {hasApproximateEndpoint
+                ? "Villes repères · aucune position actuelle confirmée"
+                : "Étapes avec coordonnées confirmées"}
+            </p>
           </div>
         </div>
         <span className="rounded-full bg-secondary px-3 py-1 text-xs font-semibold text-accent">
@@ -119,40 +138,48 @@ export function ShipmentMap({
         </span>
       </div>
       {mounted && points.length > 0 && center ? (
-        <div className="shipment-map h-[340px] w-full md:h-[430px]">
-          <MapContainer center={center} zoom={3} scrollWheelZoom={false} className="size-full">
-            <TileLayer
-              attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>'
-              url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-            />
-            <FitBounds points={points} />
-            {line.length > 1 && (
-              <Polyline
-                positions={line}
-                pathOptions={{ color: "#22D3EE", weight: 4, dashArray: "10 8" }}
+        <>
+          <div className="shipment-map h-[340px] w-full md:h-[430px]">
+            <MapContainer center={center} zoom={3} scrollWheelZoom={false} className="size-full">
+              <TileLayer
+                attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>'
+                url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
               />
-            )}
-            {points.map((point) => (
-              <Marker
-                key={`${point.kind}-${point.value}`}
-                position={point.coordinates}
-                icon={pin(
-                  point.kind === "destination"
-                    ? "#D6B477"
-                    : point.kind === "last-known"
-                      ? "#22D3EE"
-                      : "#2563EB",
-                )}
-              >
-                <Popup>
-                  <strong>{point.label}</strong>
-                  <br />
-                  {point.value}
-                </Popup>
-              </Marker>
-            ))}
-          </MapContainer>
-        </div>
+              <FitBounds points={points} />
+              {line.length > 1 && (
+                <Polyline
+                  positions={line}
+                  pathOptions={{ color: "#22D3EE", weight: 4, dashArray: "10 8" }}
+                />
+              )}
+              {points.map((point) => (
+                <Marker
+                  key={`${point.kind}-${point.value}`}
+                  position={point.coordinates}
+                  icon={pin(
+                    point.kind === "destination"
+                      ? "#D6B477"
+                      : point.kind === "last-known"
+                        ? "#22D3EE"
+                        : "#2563EB",
+                  )}
+                >
+                  <Popup>
+                    <strong>{point.label}</strong>
+                    <br />
+                    {point.value}
+                  </Popup>
+                </Marker>
+              ))}
+            </MapContainer>
+          </div>
+          {hasApproximateEndpoint && (
+            <p className="border-t border-border/60 px-5 py-3 text-xs text-muted-foreground md:px-6">
+              Les repères indiquent uniquement les centres approximatifs des villes. Le trait est
+              schématique et ne représente ni la route réelle ni la position actuelle du colis.
+            </p>
+          )}
+        </>
       ) : (
         <div className="grid h-[340px] place-items-center bg-secondary/40 p-8 text-center md:h-[430px]">
           <div className="max-w-sm">
@@ -170,9 +197,11 @@ export function ShipmentMap({
         <span>
           <i className="map-legend-dot bg-primary" /> Départ
         </span>
-        <span>
-          <i className="map-legend-dot bg-accent" /> Dernière position confirmée
-        </span>
+        {lastPosition && (
+          <span>
+            <i className="map-legend-dot bg-accent" /> Dernière position confirmée
+          </span>
+        )}
         <span>
           <i className="map-legend-dot bg-gold" /> Destination
         </span>
